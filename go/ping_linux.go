@@ -9,9 +9,11 @@ import (
 )
 
 const (
-	echoRequestType = 128
-	bufferBackoff   = 10 * time.Millisecond
-	lateReplyWait   = 100 * time.Millisecond
+	echoRequestType  = 128
+	pixelsPerSecond  = 45000 // server limit is 48000 per /64
+	passesPerLogLine = 10
+	bufferBackoff    = 10 * time.Millisecond
+	lateReplyWait    = 100 * time.Millisecond
 )
 
 type linuxPinger struct {

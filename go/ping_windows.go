@@ -14,8 +14,9 @@ const (
 	afInet6          = 23
 	sendTimeoutMs    = 100
 	errorReqTimedOut = syscall.Errno(11010)
-	// High because Windows waits longer than the timeout for a missing reply.
-	workerCount = 2048
+	workerCount      = 256
+	pixelsPerSecond  = 10000
+	passesPerLogLine = 1
 )
 
 var (

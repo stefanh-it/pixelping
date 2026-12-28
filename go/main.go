@@ -19,12 +19,11 @@ import (
 var bannerPNG []byte
 
 const (
-	startX          = 759
-	startY          = 685
-	pixelsPerSecond = 45000 // server limit is 48000 per /64
-	batchSize       = 100
-	checkTimeoutMs  = 2000
-	checkAttempts   = 3
+	startX         = 759
+	startY         = 685
+	batchSize      = 100
+	checkTimeoutMs = 2000
+	checkAttempts  = 3
 )
 
 // pinger sends pixels without waiting for each reply.
@@ -130,7 +129,7 @@ Your pixels would not arrive. What you can do:
 		}
 		sent := time.Since(started)
 		replies := connection.flush()
-		if pass%10 == 1 || failed > 0 {
+		if pass%passesPerLogLine == 1%passesPerLogLine || failed > 0 {
 			fmt.Printf("Pass %d: %.1f s, %d replies, %d errors\n", pass, sent.Seconds(), replies, failed)
 		}
 		if failed > 0 {
