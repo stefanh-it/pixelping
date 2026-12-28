@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image/color"
 	"image/png"
+	"math"
 	"math/rand/v2"
 	"net/netip"
 	"os"
@@ -24,6 +25,11 @@ const (
 	batchSize      = 100
 	checkTimeoutMs = 2000
 	checkAttempts  = 3
+
+	rainbowEndX    = 365 // banner column in the gap after "Perfect"
+	rainbowMaxGray = 224 // lighter pixels are the white outline
+	rainbowPeriod  = 12 * time.Second
+	staticPasses   = 4 // the static part is spread over this many passes
 )
 
 // pinger sends pixels without waiting for each reply.
@@ -34,29 +40,57 @@ type pinger interface {
 	flush() int
 }
 
-func loadAddresses() ([]netip.Addr, error) {
+type pixel struct {
+	address   netip.Addr
+	isRainbow bool
+	hue       float64 // 0 to 1, before the animation shift
+	gray      uint8
+}
+
+// addressAt returns the address with the pixel's color at the given moment.
+func (p pixel) addressAt(elapsed time.Duration) netip.Addr {
+	if !p.isRainbow {
+		return p.address
+	}
+	hue := p.hue - elapsed.Seconds()/rainbowPeriod.Seconds()
+	bytes := p.address.As16()
+	// Red, green and blue are the same wave, shifted by a third each.
+	for channel, offset := range [3]float64{0, 2.0 / 3, 1.0 / 3} {
+		position := hue + offset
+		position -= math.Floor(position)
+		level := min(max(math.Abs(position*6-3)-1, 0), 1)
+		bytes[12+channel] = uint8(math.Round(float64(p.gray) + level*float64(255-p.gray)))
+	}
+	return netip.AddrFrom16(bytes)
+}
+
+func loadPixels() (staticPixels, rainbowPixels []pixel, err error) {
 	banner, err := png.Decode(bytes.NewReader(bannerPNG))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var addresses []netip.Addr
 	bounds := banner.Bounds()
 	for y := range bounds.Dy() {
 		for x := range bounds.Dx() {
-			pixel := color.NRGBAModel.Convert(banner.At(bounds.Min.X+x, bounds.Min.Y+y)).(color.NRGBA)
-			if pixel.A != 255 {
+			rgba := color.NRGBAModel.Convert(banner.At(bounds.Min.X+x, bounds.Min.Y+y)).(color.NRGBA)
+			if rgba.A != 255 {
 				continue
 			}
 			text := fmt.Sprintf("2001:678:ed0:1225:%d:%d:%02x%02x:%02x00",
-				startX+x, startY+y, pixel.R, pixel.G, pixel.B)
+				startX+x, startY+y, rgba.R, rgba.G, rgba.B)
 			address, err := netip.ParseAddr(text)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
-			addresses = append(addresses, address)
+			if x < rainbowEndX && rgba.R < rainbowMaxGray {
+				hue := float64(x) / rainbowEndX
+				rainbowPixels = append(rainbowPixels, pixel{address: address, isRainbow: true, hue: hue, gray: rgba.R})
+			} else {
+				staticPixels = append(staticPixels, pixel{address: address})
+			}
 		}
 	}
-	return addresses, nil
+	return staticPixels, rainbowPixels, nil
 }
 
 func checkIPv6(connection pinger) error {
@@ -85,7 +119,7 @@ func fail(message string) {
 func main() {
 	checkOnly := flag.Bool("check", false, "only test the IPv6 connection")
 	flag.Parse()
-	addresses, err := loadAddresses()
+	staticPixels, rainbowPixels, err := loadPixels()
 	if err != nil {
 		fail("Cannot prepare banner: " + err.Error())
 	}
@@ -104,16 +138,21 @@ Your pixels would not arrive. What you can do:
 		return
 	}
 
-	fmt.Printf("IPv6 connection OK. Drawing %d pixels.\nClose this window or press Ctrl+C to stop.\n", len(addresses))
+	fmt.Printf("IPv6 connection OK. Drawing %d pixels.\nClose this window or press Ctrl+C to stop.\n", len(staticPixels)+len(rainbowPixels))
 
 	batchDuration := time.Second * batchSize / pixelsPerSecond
+	animationStart := time.Now()
 	for pass := 1; ; pass++ {
-		rand.Shuffle(len(addresses), func(i, j int) { addresses[i], addresses[j] = addresses[j], addresses[i] })
+		pixels := append([]pixel(nil), rainbowPixels...)
+		for i := pass % staticPasses; i < len(staticPixels); i += staticPasses {
+			pixels = append(pixels, staticPixels[i])
+		}
+		rand.Shuffle(len(pixels), func(i, j int) { pixels[i], pixels[j] = pixels[j], pixels[i] })
 		failed := 0
 		var lastSendError error
 		started := time.Now()
 		deadline := started
-		for index, address := range addresses {
+		for index, pixel := range pixels {
 			if index%batchSize == 0 {
 				time.Sleep(time.Until(deadline))
 				// Never catch up more than a short delay, to stay within the server limit.
@@ -122,7 +161,7 @@ Your pixels would not arrive. What you can do:
 				}
 				deadline = deadline.Add(batchDuration)
 			}
-			if err := connection.send(address); err != nil {
+			if err := connection.send(pixel.addressAt(time.Since(animationStart))); err != nil {
 				failed++
 				lastSendError = err
 			}
@@ -134,7 +173,7 @@ Your pixels would not arrive. What you can do:
 		}
 		if failed > 0 {
 			fmt.Println("Last send error:", lastSendError)
-			if failed == len(addresses) {
+			if failed == len(pixels) {
 				time.Sleep(30 * time.Second)
 			}
 		}

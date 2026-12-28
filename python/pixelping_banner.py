@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import colorsys
 import errno
 import ipaddress
 import random
@@ -20,7 +21,12 @@ PIXELS_PER_SECOND = 45000
 BATCH_SIZE = 100
 BUFFER_BACKOFF_SECONDS = 0.05
 RETRY_DELAY_SECONDS = 30
-PASSES_PER_LOG_LINE = 20
+PASSES_PER_LOG_LINE = 40
+RAINBOW_END_X = 365  # banner column in the gap after "Perfect"
+RAINBOW_MAX_GRAY = 224  # lighter pixels are the white outline
+RAINBOW_PERIOD_SECONDS = 12
+HUE_STEPS = 120
+STATIC_PASSES = 4  # the static part is spread over this many passes
 ECHO_REQUEST = bytes([128, 0, 0, 0, 0, 0, 0, 0])
 OPAQUE = 255
 ALPHA_THRESHOLD = 128
@@ -42,22 +48,45 @@ def load_banner(image_path):
     return banner
 
 
-def build_addresses(banner):
+def build_rainbow_colors():
+    colors = []
+    for hue_step in range(HUE_STEPS):
+        rainbow = colorsys.hsv_to_rgb(hue_step / HUE_STEPS, 1, 1)
+        shades = []
+        for gray in range(256):
+            red, green, blue = (round(gray + channel * (255 - gray)) for channel in rainbow)
+            shades.append(f"{red:02x}{green:02x}:{blue:02x}00")
+        colors.append(shades)
+    return colors
+
+
+def build_pixels(banner):
     if START_X + banner.width > CANVAS_WIDTH or START_Y + banner.height > CANVAS_HEIGHT:
         raise ValueError("Banner does not fit on the canvas at the configured position")
 
-    addresses = []
+    static_pixels = []
+    rainbow_pixels = []
     for offset_y in range(banner.height):
         for offset_x in range(banner.width):
             red, green, blue, alpha = banner.getpixel((offset_x, offset_y))
             if alpha != OPAQUE:
                 continue
-            text = (
-                f"{ADDRESS_PREFIX}:{START_X + offset_x}:{START_Y + offset_y}"
-                f":{red:02x}{green:02x}:{blue:02x}00"
-            )
-            addresses.append(str(ipaddress.IPv6Address(text)))
-    return addresses
+            position = f"{ADDRESS_PREFIX}:{START_X + offset_x}:{START_Y + offset_y}:"
+            if offset_x < RAINBOW_END_X and red < RAINBOW_MAX_GRAY:
+                hue_step = offset_x * HUE_STEPS // RAINBOW_END_X
+                rainbow_pixels.append((position, hue_step, red))
+            else:
+                address = f"{position}{red:02x}{green:02x}:{blue:02x}00"
+                static_pixels.append((address, None, None))
+    return static_pixels, rainbow_pixels
+
+
+def resolve_addresses(pixels, rainbow_colors, now):
+    shift = int(now / RAINBOW_PERIOD_SECONDS * HUE_STEPS)
+    return [
+        address if hue_step is None else address + rainbow_colors[(hue_step - shift) % HUE_STEPS][gray]
+        for address, hue_step, gray in pixels
+    ]
 
 
 def open_socket():
@@ -94,23 +123,27 @@ def send_packet(icmp_socket, address):
             time.sleep(BUFFER_BACKOFF_SECONDS)
 
 
-def send_pass(icmp_socket, addresses):
+def send_pass(icmp_socket, pixels, rainbow_colors):
     batch_duration = BATCH_SIZE / PIXELS_PER_SECOND
-    for batch_start in range(0, len(addresses), BATCH_SIZE):
-        deadline = time.monotonic() + batch_duration
-        for address in addresses[batch_start : batch_start + BATCH_SIZE]:
+    for batch_start in range(0, len(pixels), BATCH_SIZE):
+        now = time.monotonic()
+        deadline = now + batch_duration
+        batch = pixels[batch_start : batch_start + BATCH_SIZE]
+        for address in resolve_addresses(batch, rainbow_colors, now):
             send_packet(icmp_socket, address)
         time.sleep(max(0.0, deadline - time.monotonic()))
 
 
-def run(icmp_socket, addresses):
+def run(icmp_socket, static_pixels, rainbow_pixels):
+    rainbow_colors = build_rainbow_colors()
     pass_number = 0
     while True:
         pass_number += 1
-        random.shuffle(addresses)
+        pixels = rainbow_pixels + static_pixels[pass_number % STATIC_PASSES :: STATIC_PASSES]
+        random.shuffle(pixels)
         started = time.monotonic()
         try:
-            send_pass(icmp_socket, addresses)
+            send_pass(icmp_socket, pixels, rainbow_colors)
         except OSError as error:
             print(f"Send failed: {error}", file=sys.stderr, flush=True)
             time.sleep(RETRY_DELAY_SECONDS)
@@ -132,11 +165,12 @@ def main():
     arguments = parse_arguments()
     try:
         banner = load_banner(arguments.image)
-        addresses = build_addresses(banner)
+        static_pixels, rainbow_pixels = build_pixels(banner)
     except (OSError, ValueError) as error:
         sys.exit(f"Cannot prepare banner: {error}")
 
-    print(f"{banner.width}x{banner.height}, {len(addresses)} pixels", flush=True)
+    pixel_count = len(static_pixels) + len(rainbow_pixels)
+    print(f"{banner.width}x{banner.height}, {pixel_count} pixels", flush=True)
     if arguments.preview:
         banner.save(arguments.preview)
         return
@@ -145,7 +179,7 @@ def main():
             check_ipv6(icmp_socket)
             print("IPv6 connection OK", flush=True)
             if not arguments.check:
-                run(icmp_socket, addresses)
+                run(icmp_socket, static_pixels, rainbow_pixels)
     except PermissionError:
         sys.exit("ICMPv6 socket not allowed, check net.ipv4.ping_group_range")
     except OSError as error:
