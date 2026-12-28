@@ -8,7 +8,9 @@ import (
 )
 
 const (
-	replyBufferSize  = 256
+	replyBufferSize = 256
+	// High because Windows waits longer than the timeout for a missing reply.
+	workerCount      = 2048
 	replyStatusAt    = 28
 	afInet6          = 23
 	errorReqTimedOut = syscall.Errno(11010)

@@ -8,7 +8,10 @@ import (
 	"time"
 )
 
-const echoRequestType = 128
+const (
+	echoRequestType = 128
+	workerCount     = 256
+)
 
 // openPinger uses unprivileged ICMPv6 sockets, one for each concurrent ping.
 func openPinger() (pingFunc, error) {

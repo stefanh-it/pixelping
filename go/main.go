@@ -25,7 +25,6 @@ const (
 	startY          = 685
 	pixelsPerSecond = 10000 // server limit is 48000 per /64
 	batchSize       = 100
-	workerCount     = 256
 	sendTimeoutMs   = 100
 	checkTimeoutMs  = 2000
 	checkAttempts   = 3
