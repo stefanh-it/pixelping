@@ -7,7 +7,8 @@ One ICMPv6 echo request is one pixel.
 
 ## Windows
 
-Build the program (needs [Go](https://go.dev/dl/)):
+Download `pixelping.exe` from the [latest release](https://github.com/natiT/pixelping/releases/latest),
+or build it yourself (needs [Go](https://go.dev/dl/)):
 
 ```
 cd windows
@@ -26,7 +27,7 @@ The program is not signed, so Windows may warn you.
 - **Defender** removes the file: open **Windows Security > Virus & threat protection >
   Protection history**, select the entry and choose **Allow**.
 
-Only do this if you built the file yourself or got it from someone you trust.
+Only do this if you built the file yourself or downloaded it from this repository.
 Do not turn Defender off.
 
 ## Linux
