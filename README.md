@@ -1,38 +1,42 @@
 # pixelping
 
-Draws the Perfect Chaos logo on [pixelpings.ffmuc.net](https://pixelpings.ffmuc.net/).
-One ICMPv6 echo request is one pixel.
+Zeichnet das Perfect-Chaos-Logo auf [pixelpings.ffmuc.net](https://pixelpings.ffmuc.net/).
+Ein ICMPv6-Echo ist ein Pixel.
 
-**You need a public IPv6 connection.** Test it at <https://test-ipv6.com>.
+**Du brauchst öffentliches IPv6.** Testen kannst du das auf <https://test-ipv6.com>.
 
 ## Windows
 
-Download `pixelping.exe` from the [latest release](https://github.com/natiT/pixelping/releases/latest),
-or build it yourself (needs [Go](https://go.dev/dl/)):
+1. `pixelping.exe` aus dem [neuesten Release](https://github.com/natiT/pixelping/releases/latest) laden.
+2. Doppelklick. Adminrechte sind nicht nötig.
+3. Zum Stoppen das Fenster schließen.
+
+Die Meldungen im Programm sind auf Englisch. Das Zeichnen unter echtem Windows ist noch nicht getestet.
+
+### SmartScreen und Defender
+
+Das Programm ist nicht signiert, deshalb kann Windows warnen.
+
+- **SmartScreen** („Der Computer wurde durch Windows geschützt“): **Weitere Informationen**,
+  dann **Trotzdem ausführen**.
+- **Defender** entfernt die Datei: **Windows-Sicherheit > Viren- & Bedrohungsschutz >
+  Schutzverlauf**, Eintrag auswählen und **Zulassen**.
+
+Mach das nur, wenn du die Datei aus diesem Repository geladen oder selbst gebaut hast.
+Schalte den Defender nicht ab.
+
+### Selbst bauen
+
+Mit [Go](https://go.dev/dl/):
 
 ```
 cd windows
 go build -o pixelping.exe .
 ```
 
-Double-click `pixelping.exe`. No admin rights needed. Close the window to stop.
-
-Drawing on real Windows has not been tested yet.
-
-### SmartScreen and Defender
-
-The program is not signed, so Windows may warn you.
-
-- **SmartScreen** ("Windows protected your PC"): click **More info**, then **Run anyway**.
-- **Defender** removes the file: open **Windows Security > Virus & threat protection >
-  Protection history**, select the entry and choose **Allow**.
-
-Only do this if you built the file yourself or downloaded it from this repository.
-Do not turn Defender off.
-
 ## Linux
 
-Needs Python 3 and Pillow.
+Benötigt Python 3 und Pillow.
 
 ```
 sudo pacman -S python-pillow     # Arch, CachyOS
@@ -41,17 +45,17 @@ sudo apt install python3-pil     # Debian, Ubuntu
 
 ```
 cd python
-python3 pixelping_banner.py banner.png --check   # test IPv6 only
-python3 pixelping_banner.py banner.png           # draw, Ctrl+C to stop
+python3 pixelping_banner.py banner.png --check   # nur IPv6 testen
+python3 pixelping_banner.py banner.png           # zeichnen, Strg+C stoppt
 ```
 
-If you get "ICMPv6 socket not allowed":
+Bei der Meldung „ICMPv6 socket not allowed“:
 
 ```
 sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
 ```
 
-### Run as a service
+### Als Dienst laufen lassen
 
 ```
 mkdir -p ~/pixelping ~/.config/systemd/user
@@ -59,13 +63,13 @@ cp pixelping_banner.py banner.png ~/pixelping/
 cp pixelping-banner.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now pixelping-banner
-loginctl enable-linger     # keep running after logout
+loginctl enable-linger     # läuft auch nach dem Abmelden weiter
 ```
 
-## Settings
+## Einstellungen
 
 Position: `START_X` / `START_Y` in `python/pixelping_banner.py`,
 `startX` / `startY` in `windows/main_windows.go`.
 
-The script sends 10,000 pixels per second. The server limit is published at
-<https://pixelpings.ffmuc.net/api/config> (48,000 per /64 on 2026-12-28). Do not go above it.
+Gesendet werden 10.000 Pixel pro Sekunde. Das Limit des Servers steht unter
+<https://pixelpings.ffmuc.net/api/config> (am 28.12.2026: 48.000 pro /64). Bitte nicht überschreiten.
