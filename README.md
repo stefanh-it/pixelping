@@ -55,6 +55,7 @@ Benötigt Python 3 und Pillow.
 ```
 sudo pacman -S python-pillow     # Arch, CachyOS
 sudo apt install python3-pil     # Debian, Ubuntu
+sudo dnf install python3-pillow   # Fedora
 ```
 
 ```
