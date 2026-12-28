@@ -22,7 +22,7 @@ import (
 var bannerPNG []byte
 
 const (
-	startX           = 901
+	startX           = 759
 	startY           = 685
 	pixelsPerSecond  = 10000 // server limit is 48000 per /64
 	batchSize        = 100
