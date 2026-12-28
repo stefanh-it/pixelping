@@ -12,8 +12,6 @@ import (
 	"math/rand/v2"
 	"net/netip"
 	"os"
-	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -23,15 +21,19 @@ var bannerPNG []byte
 const (
 	startX          = 759
 	startY          = 685
-	pixelsPerSecond = 10000 // server limit is 48000 per /64
+	pixelsPerSecond = 45000 // server limit is 48000 per /64
 	batchSize       = 100
-	sendTimeoutMs   = 100
 	checkTimeoutMs  = 2000
 	checkAttempts   = 3
 )
 
-// pingFunc sends one echo request and reports whether the target replied.
-type pingFunc func(target netip.Addr, timeoutMs int) (bool, error)
+// pinger sends pixels without waiting for each reply.
+type pinger interface {
+	check(target netip.Addr, timeoutMs int) (bool, error)
+	send(target netip.Addr) error
+	// flush waits for outstanding replies and returns how many arrived.
+	flush() int
+}
 
 func loadAddresses() ([]netip.Addr, error) {
 	banner, err := png.Decode(bytes.NewReader(bannerPNG))
@@ -58,11 +60,11 @@ func loadAddresses() ([]netip.Addr, error) {
 	return addresses, nil
 }
 
-func checkIPv6(ping pingFunc) error {
+func checkIPv6(connection pinger) error {
 	target := netip.MustParseAddr("2001:678:ed0:1225::")
 	lastError := errors.New("no reply")
 	for range checkAttempts {
-		ok, err := ping(target, checkTimeoutMs)
+		ok, err := connection.check(target, checkTimeoutMs)
 		if ok {
 			return nil
 		}
@@ -88,11 +90,11 @@ func main() {
 	if err != nil {
 		fail("Cannot prepare banner: " + err.Error())
 	}
-	ping, err := openPinger()
+	connection, err := openPinger()
 	if err != nil {
 		fail("Cannot open ICMPv6: " + err.Error())
 	}
-	if err := checkIPv6(ping); err != nil {
+	if err := checkIPv6(connection); err != nil {
 		fail(fmt.Sprintf(`No IPv6 connection to pixelpings (%v).
 Your pixels would not arrive. What you can do:
   1. Open https://test-ipv6.com to check your connection.
@@ -105,47 +107,35 @@ Your pixels would not arrive. What you can do:
 
 	fmt.Printf("IPv6 connection OK. Drawing %d pixels.\nClose this window or press Ctrl+C to stop.\n", len(addresses))
 
-	var replies, sendErrors atomic.Int64
-	var lastSendError atomic.Value
-	var pending sync.WaitGroup
-	queue := make(chan netip.Addr)
-	for range workerCount {
-		go func() {
-			for address := range queue {
-				ok, err := ping(address, sendTimeoutMs)
-				if ok {
-					replies.Add(1)
-				}
-				if err != nil {
-					sendErrors.Add(1)
-					lastSendError.Store(err.Error())
-				}
-				pending.Done()
-			}
-		}()
-	}
-
 	batchDuration := time.Second * batchSize / pixelsPerSecond
 	for pass := 1; ; pass++ {
 		rand.Shuffle(len(addresses), func(i, j int) { addresses[i], addresses[j] = addresses[j], addresses[i] })
-		replies.Store(0)
-		sendErrors.Store(0)
+		failed := 0
+		var lastSendError error
 		started := time.Now()
 		deadline := started
 		for index, address := range addresses {
 			if index%batchSize == 0 {
 				time.Sleep(time.Until(deadline))
-				deadline = time.Now().Add(batchDuration)
+				// Never catch up more than a short delay, to stay within the server limit.
+				if time.Since(deadline) > 100*time.Millisecond {
+					deadline = time.Now()
+				}
+				deadline = deadline.Add(batchDuration)
 			}
-			pending.Add(1)
-			queue <- address
+			if err := connection.send(address); err != nil {
+				failed++
+				lastSendError = err
+			}
 		}
-		pending.Wait()
-		fmt.Printf("Pass %d: %.1f s, %d replies, %d errors\n",
-			pass, time.Since(started).Seconds(), replies.Load(), sendErrors.Load())
-		if failed := sendErrors.Load(); failed > 0 {
-			fmt.Println("Last send error:", lastSendError.Load())
-			if failed == int64(len(addresses)) {
+		sent := time.Since(started)
+		replies := connection.flush()
+		if pass%10 == 1 || failed > 0 {
+			fmt.Printf("Pass %d: %.1f s, %d replies, %d errors\n", pass, sent.Seconds(), replies, failed)
+		}
+		if failed > 0 {
+			fmt.Println("Last send error:", lastSendError)
+			if failed == len(addresses) {
 				time.Sleep(30 * time.Second)
 			}
 		}

@@ -86,5 +86,5 @@ loginctl enable-linger     # läuft auch nach dem Abmelden weiter
 Position: `START_X` / `START_Y` in `python/pixelping_banner.py`,
 `startX` / `startY` in `go/main.go`.
 
-Das Python-Script sendet 45.000 Pixel pro Sekunde, die Binaries 10.000. Das Limit des Servers steht unter
+Script und Binaries senden bis zu 45.000 Pixel pro Sekunde. Das Limit des Servers steht unter
 <https://pixelpings.ffmuc.net/api/config> (am 28.12.2026: 48.000 pro /64). Bitte nicht überschreiten.
