@@ -30,11 +30,25 @@ Schalte den Defender nicht ab.
 Mit [Go](https://go.dev/dl/):
 
 ```
-cd windows
+cd go
 go build -o pixelping.exe .
 ```
 
 ## Linux
+
+Du hast die Wahl: fertiges Binary oder Python-Script.
+
+### Binary (x86-64, ohne Abhängigkeiten)
+
+`pixelping-linux-amd64` aus dem [neuesten Release](https://github.com/natiT/pixelping/releases/latest) laden.
+
+```
+chmod +x pixelping-linux-amd64
+./pixelping-linux-amd64 --check   # nur IPv6 testen
+./pixelping-linux-amd64           # zeichnen, Strg+C stoppt
+```
+
+### Python-Script
 
 Benötigt Python 3 und Pillow.
 
@@ -69,7 +83,7 @@ loginctl enable-linger     # läuft auch nach dem Abmelden weiter
 ## Einstellungen
 
 Position: `START_X` / `START_Y` in `python/pixelping_banner.py`,
-`startX` / `startY` in `windows/main_windows.go`.
+`startX` / `startY` in `go/main.go`.
 
 Gesendet werden 10.000 Pixel pro Sekunde. Das Limit des Servers steht unter
 <https://pixelpings.ffmuc.net/api/config> (am 28.12.2026: 48.000 pro /64). Bitte nicht überschreiten.
